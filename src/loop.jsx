@@ -613,28 +613,25 @@ async function findRecipes({ country, storeName, styles, craving, budget }) {
 
 function Recipes({ budget, remaining, onLog, onClose }) {
   const [ready, setReady] = useState(false), [tab, setTab] = useState("list");
-  const [country, setCountry] = useState("SG"), [storeName, setStoreName] = useState(""), [detected] = useState(guessCountry);
+  const [detected] = useState(guessCountry);
+  const country = detected || "SG", [, place, stores] = COUNTRIES.find(c => c[0] === country), storeName = stores.join(", ");
   const [styles, setStyles] = useState([]), [craving, setCraving] = useState(""), [fit, setFit] = useState(true), [options, setOptions] = useState(false);
   const [result, setResult] = useState(null), [saved, setSaved] = useState([]), [open, setOpen] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [logged, setLogged] = useState(null);
   const busy = useRef(false);
-  const search = async (c = country, shop = storeName, within = fit) => {
+  const search = async (within = fit) => {
     if (busy.current) return; busy.current = true; setLoading(true); setError(""); setOpen(null);
-    store.set("loop_recipe_prefs", { country: c, storeName: shop, detected, fit: within, styles });
-    try { const r = await findRecipes({ country: c, storeName: shop.trim(), styles, craving: craving.trim(), budget: within ? budget : 0 }); await store.set("loop_recipes_last", r); setResult(r); }
+    store.set("loop_recipe_prefs", { fit: within, styles });
+    try { const r = await findRecipes({ country, storeName, styles, craving: craving.trim(), budget: within ? budget : 0 }); await store.set("loop_recipes_last", r); setResult(r); }
     catch (e) { setError(e.message); } finally { busy.current = false; setLoading(false); }
   };
   useEffect(() => { let live = true; (async () => {
     const p = await store.get("loop_recipe_prefs", null), last = await store.get("loop_recipes_last", null), sv = await store.get("loop_recipes_saved", []);
     if (!live) return;
-    // Follow the current location; keep a manual choice until the location changes.
-    const known = v => COUNTRIES.some(x => x[0] === v), keep = known(p?.country) && (!detected || p.detected === detected), c = keep ? p.country : detected || "SG";
-    const shop = (keep ? p.storeName : null) ?? COUNTRIES.find(x => x[0] === c)[2][0], within = p?.fit !== false;
-    setCountry(c); setStoreName(shop); setFit(within); setStyles((p?.styles || []).filter(s => R_STYLES.includes(s))); setSaved(sv); setReady(true);
-    if (last?.country === c) setResult(last); else search(c, shop, within);
+    const within = p?.fit !== false;
+    setFit(within); setStyles((p?.styles || []).filter(s => R_STYLES.includes(s))); setSaved(sv); setReady(true);
+    if (last?.country === country) setResult(last); else search(within);
   })(); return () => { live = false; }; }, []);
-  const stores = COUNTRIES.find(c => c[0] === country)?.[2] || [], place = COUNTRIES.find(c => c[0] === country)?.[1];
-  const toggleFit = v => { setFit(v); store.set("loop_recipe_prefs", { country, storeName, detected, fit: v, styles }); };
-  const pickCountry = v => { setCountry(v); setStoreName(COUNTRIES.find(c => c[0] === v)[2][0]); };
+  const toggleFit = v => { setFit(v); store.set("loop_recipe_prefs", { fit: v, styles }); };
   const list = result?.recipes || [], shown = fit ? list.filter(r => r.calories <= remaining) : list, hidden = list.length - shown.length;
   const isSaved = r => saved.some(s => s.name === r.name);
   const toggleSave = r => { const n = isSaved(r) ? saved.filter(s => s.name !== r.name) : [r, ...saved]; setSaved(n); store.set("loop_recipes_saved", n); };
@@ -667,18 +664,12 @@ function Recipes({ budget, remaining, onLog, onClose }) {
       <div style={row}>{chip("For you", tab === "list", () => setTab("list"))}{chip(`Saved (${saved.length})`, tab === "saved", () => setTab("saved"))}</div>
       {tab === "saved" ? <div style={{ marginTop: 16 }}>{saved.length ? saved.map(item) : <div style={{ fontSize: 13, color: C.faint, textAlign: "center", marginTop: 30 }}>Tap ☆ on a meal to keep it here.</div>}</div> : <>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 14 }}>
-          <span style={{ fontSize: 13, color: C.soft }}>📍 {place} · {storeName || "any store"}</span>
-          <button onClick={() => setOptions(o => !o)} style={{ border: "none", background: "transparent", color: C.violet, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>{options ? "Hide options" : "Options"}</button>
+          <span style={{ fontSize: 13, color: C.soft }}>📍 {place}</span>
+          <button onClick={() => setOptions(o => !o)} style={{ border: "none", background: "transparent", color: C.violet, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>{options ? "Hide filters" : "Filters"}</button>
         </div>
-        {!detected && ready && <div style={{ fontSize: 12, color: C.amber, marginTop: 4 }}>Couldn't tell your location. Choose your country under Options.</div>}
+        {!detected && ready && <div style={{ fontSize: 12, color: C.amber, marginTop: 4 }}>Couldn't detect your country, so showing ideas for Singapore.</div>}
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: C.ink, marginTop: 10, cursor: "pointer" }}><input type="checkbox" checked={fit} onChange={e => toggleFit(e.target.checked)} />Keep within my calorie budget ({Math.max(0, remaining)} kcal left)</label>
         {options && <div>
-          <div style={lab}>Where you shop</div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <select aria-label="Country" value={country} onChange={e => pickCountry(e.target.value)} style={{ ...field, flex: 1, minWidth: 0 }}>{COUNTRIES.map(([v, l]) => <option key={v} value={v} style={{ color: "#111" }}>{l}</option>)}</select>
-            <input aria-label="Supermarket" value={storeName} onChange={e => setStoreName(e.target.value)} placeholder="Store name" style={{ ...field, flex: 1, minWidth: 0 }} />
-          </div>
-          <div style={{ ...row, marginTop: 8 }}>{stores.map(s => chip(s, storeName === s, () => setStoreName(s)))}</div>
           <div style={lab}>Style · optional</div><div style={row}>{R_STYLES.map(s => chip(s, styles.includes(s), () => setStyles(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s])))}</div>
           <input value={craving} onChange={e => setCraving(e.target.value)} placeholder="Craving or ingredient (optional)" style={{ ...field, marginTop: 14 }} />
         </div>}
@@ -689,7 +680,7 @@ function Recipes({ budget, remaining, onLog, onClose }) {
           {R_GROUPS.map(([t, title]) => { const g = shown.filter(r => r.type === t); return g.length ? <div key={t}><div style={lab}>{title}</div>{g.map(item)}</div> : null; })}
           {hidden > 0 && <div style={{ fontSize: 12.5, color: C.faint, marginTop: 10 }}>{hidden} {hidden === 1 ? "idea is" : "ideas are"} over your remaining budget. Untick the box to see {hidden === 1 ? "it" : "them"}.</div>}
           {result.sources?.length > 0 && <div style={{ marginTop: 12 }}><div style={lab}>Web sources</div>{result.sources.map(s => <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" style={{ display: "block", fontSize: 12, color: C.soft, marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</a>)}</div>}
-          <div style={{ fontSize: 11, color: C.faint, marginTop: 10, lineHeight: 1.5 }}>Suggested {shortDate(result.at)} for {result.store || "your area"}. Calories are estimates. Stock varies by branch. Check ingredients for allergens.</div>
+          <div style={{ fontSize: 11, color: C.faint, marginTop: 10, lineHeight: 1.5 }}>Suggested {shortDate(result.at)} for {place}. Calories are estimates. Stock varies by branch. Check ingredients for allergens.</div>
         </div>}
       </>}
     </div>
