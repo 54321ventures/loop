@@ -587,6 +587,15 @@ const mealNow = type => { if (type !== "Full meal") return "Snack"; const h = ne
 const COUNTRIES = [["SG", "Singapore", ["FairPrice", "Sheng Siong", "Cold Storage", "Giant"]], ["PH", "Philippines", ["SM Hypermarket", "Puregold", "Robinsons Supermarket", "S&R"]], ["AU", "Australia", ["Woolworths", "Coles", "Aldi"]], ["DE", "Germany", ["Edeka", "REWE", "Lidl", "Aldi"]], ["US", "United States", ["Walmart", "Target", "Trader Joe's"]]];
 const R_STYLES = ["Vegetables only", "Vegan", "Seafood", "High protein", "Low calorie", "Low carb", "High fibre", "Low salt", "Quick (20 min)", "One-pot", "No-cook", "Air fryer", "Meal prep", "Budget-friendly", "Local dishes", "Kid-friendly", "Halal", "Gluten-free", "Dairy-free"];
 const guessCountry = () => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz.startsWith("Australia/")) return "AU"; if (/^America\/(New_York|Chicago|Denver|Phoenix|Los_Angeles|Anchorage)$|^Pacific\/Honolulu$/.test(tz)) return "US"; return { "Asia/Singapore": "SG", "Asia/Manila": "PH", "Europe/Berlin": "DE" }[tz] || null; } catch { return null; } };
+// Rough country outlines [south, north, west, east], checked on the device so coordinates are never sent anywhere.
+const R_AREAS = [["SG", 1.15, 1.48, 103.59, 104.1], ["PH", 4.4, 21.3, 116.8, 126.8], ["AU", -43.8, -9.9, 112.8, 153.8], ["DE", 47.2, 55.1, 5.8, 15.1], ["US", 24.4, 49.4, -125, -66.9], ["US", 51, 71.5, -170, -129], ["US", 18.8, 22.4, -160.4, -154.7]];
+const countryAt = (lat, lon) => R_AREAS.find(([, s, n, w, e]) => lat >= s && lat <= n && lon >= w && lon <= e)?.[0] || null;
+// Current location from the phone's GPS (like a ride-hailing app); falls back to the time zone if that isn't allowed.
+const locate = () => new Promise(done => {
+  const fallback = why => done({ code: guessCountry() || "SG", why });
+  if (!navigator.geolocation) return fallback("off");
+  navigator.geolocation.getCurrentPosition(p => { const code = countryAt(p.coords.latitude, p.coords.longitude); done(code ? { code, why: "" } : { code: "SG", why: "outside" }); }, () => fallback("off"), { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+});
 const R_GROUPS = [["Full meal", "Full meals"], ["Snack", "Snacks"], ["Drink", "Drinks"], ["Dessert", "Desserts"]];
 const R_SHARE = { "Full meal": 0.35, Snack: 0.12, Drink: 0.08, Dessert: 0.12 };
 const safeUrl = u => /^https:\/\//i.test(u || "");
@@ -626,27 +635,28 @@ async function findRecipes({ country, storeName, styles, craving, budget }) {
 
 function Recipes({ budget, remaining, onLog, onClose }) {
   const [ready, setReady] = useState(false), [tab, setTab] = useState("list");
-  const [detected] = useState(guessCountry), [picked, setPicked] = useState(""); // "" = follow the detected location
+  const [loc, setLoc] = useState(null); // { code, why }
   const infoFor = code => COUNTRIES.find(c => c[0] === code) || COUNTRIES[0];
-  const country = picked || detected || "SG", [, place] = infoFor(country);
+  const country = loc?.code || "SG", [, place] = infoFor(country);
   const [styles, setStyles] = useState([]), [craving, setCraving] = useState(""), [fit, setFit] = useState(true), [options, setOptions] = useState(false);
   const [result, setResult] = useState(null), [saved, setSaved] = useState([]), [open, setOpen] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [logged, setLogged] = useState(null);
   const busy = useRef(false);
   const search = async (within = fit, code = country) => {
     if (busy.current) return; busy.current = true; setLoading(true); setError(""); setOpen(null);
-    store.set("loop_recipe_prefs", { fit: within, styles, picked: code === (detected || "SG") ? "" : code });
+    store.set("loop_recipe_prefs", { fit: within, styles });
     try { const r = await findRecipes({ country: code, storeName: infoFor(code)[2].join(", "), styles, craving: craving.trim(), budget: within ? budget : 0 }); await store.set("loop_recipes_last", r); setResult(r); }
     catch (e) { setError(e.message); } finally { busy.current = false; setLoading(false); }
   };
   useEffect(() => { let live = true; (async () => {
     const p = await store.get("loop_recipe_prefs", null), last = await store.get("loop_recipes_last", null), sv = await store.get("loop_recipes_saved", []);
     if (!live) return;
-    const within = p?.fit !== false, chosen = COUNTRIES.some(x => x[0] === p?.picked) ? p.picked : "", code = chosen || detected || "SG";
-    setPicked(chosen); setFit(within); setStyles((p?.styles || []).filter(s => R_STYLES.includes(s))); setSaved(sv); setReady(true);
+    const within = p?.fit !== false;
+    setFit(within); setStyles((p?.styles || []).filter(s => R_STYLES.includes(s))); setSaved(sv);
+    const at = await locate(); if (!live) return; const code = at.code; setLoc(at); setReady(true);
     if (last?.country === code) setResult(last); else search(within, code);
   })(); return () => { live = false; }; }, []);
-  const toggleFit = v => { setFit(v); store.set("loop_recipe_prefs", { fit: v, styles, picked }); };
-  const changeCountry = v => { const code = v || detected || "SG"; setPicked(v); store.set("loop_recipe_prefs", { fit, styles, picked: v }); if (code !== country) { setResult(null); search(fit, code); } };
+  const toggleFit = v => { setFit(v); store.set("loop_recipe_prefs", { fit: v, styles }); };
+  const relocate = async () => { setReady(false); const at = await locate(); setLoc(at); setReady(true); if (at.code !== country) { setResult(null); search(fit, at.code); } };
   const list = result?.recipes || [], shown = fit ? list.filter(r => r.calories <= remaining) : list, hidden = list.length - shown.length;
   const isSaved = r => saved.some(s => s.name === r.name);
   const toggleSave = r => { const n = isSaved(r) ? saved.filter(s => s.name !== r.name) : [r, ...saved]; setSaved(n); store.set("loop_recipes_saved", n); };
@@ -679,15 +689,11 @@ function Recipes({ budget, remaining, onLog, onClose }) {
       <div style={row}>{chip("For you", tab === "list", () => setTab("list"))}{chip(`Saved (${saved.length})`, tab === "saved", () => setTab("saved"))}</div>
       {tab === "saved" ? <div style={{ marginTop: 16 }}>{saved.length ? saved.map(item) : <div style={{ fontSize: 13, color: C.faint, textAlign: "center", marginTop: 30 }}>Tap ☆ on a meal to keep it here.</div>}</div> : <>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 14 }}>
-          <label style={{ fontSize: 13, color: C.soft, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>📍
-            <select aria-label="Country" value={picked} disabled={loading || !ready} onChange={e => changeCountry(e.target.value)} style={{ background: "transparent", border: "none", color: C.ink, fontSize: 16, fontWeight: 600, fontFamily: FONT, cursor: "pointer", outline: "none" }}>
-              <option value="" style={{ color: "#111" }}>{infoFor(detected || "SG")[1]} (auto)</option>
-              {COUNTRIES.filter(c => c[0] !== (detected || "SG")).map(([v, l]) => <option key={v} value={v} style={{ color: "#111" }}>{l}</option>)}
-            </select>
-          </label>
+          <span style={{ fontSize: 13, color: C.soft }}>📍 {loc ? place : "Finding your location…"}</span>
           <button onClick={() => setOptions(o => !o)} style={{ border: "none", background: "transparent", color: C.violet, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>{options ? "Hide filters" : "Filters"}</button>
         </div>
-        {!detected && !picked && ready && <div style={{ fontSize: 12, color: C.amber, marginTop: 4 }}>Couldn't detect your country, so showing ideas for Singapore.</div>}
+        {loc?.why === "off" && <div style={{ fontSize: 12, color: C.amber, marginTop: 4, lineHeight: 1.5 }}>Location access is off, so this is based on your phone's time zone. Allow location for Loop, then <span onClick={relocate} style={{ textDecoration: "underline", cursor: "pointer", fontWeight: 700 }}>try again</span>.</div>}
+        {loc?.why === "outside" && <div style={{ fontSize: 12, color: C.amber, marginTop: 4 }}>Your location isn't covered yet, so showing ideas for Singapore.</div>}
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: C.ink, marginTop: 10, cursor: "pointer" }}><input type="checkbox" checked={fit} onChange={e => toggleFit(e.target.checked)} />Keep within my calorie budget ({Math.max(0, remaining)} kcal left)</label>
         {options && <div>
           <div style={lab}>Style · optional</div><div style={row}>{R_STYLES.map(s => chip(s, styles.includes(s), () => setStyles(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s])))}</div>
@@ -832,7 +838,7 @@ function Docs({ which, onClose }) {
         <H>What we store</H>
         <P>In this version, the information you enter — such as your profile details, daily logs, photos, and preferences — is saved on your device and, when you are signed in, synced to your private cloud account (hosted on Supabase) so it is available on your other devices and backed up. Only you can read your rows. You can delete your data at any time from Profile.</P>
         <H>AI features</H>
-        <P>Some optional features send the text or image you provide (for example, a food description or photo) to our AI provider to generate an estimate or response. Recipe search sends your chosen country, store and filters (and remaining calories if you select it), and the AI provider searches the web for them. Send only what you are comfortable sharing. [Name your AI provider and link their privacy terms.]</P>
+        <P>Some optional features send the text or image you provide (for example, a food description or photo) to our AI provider to generate an estimate or response. Recipes uses your device location, if you allow it, only to work out your country on the device; your coordinates are not stored or sent. Recipe search sends your chosen country, store and filters (and remaining calories if you select it), and the AI provider searches the web for them. Send only what you are comfortable sharing. [Name your AI provider and link their privacy terms.]</P>
         <H>What we do not do</H>
         <P>We do not sell your information. We do not show third-party advertising. We do not track you across other apps or websites.</P>
         <H>Your choices</H>
