@@ -584,11 +584,11 @@ function Progress({ history, bodyLog, data, onClose }) {
 }
 
 const mealNow = type => { if (type !== "Full meal") return "Snack"; const h = new Date().getHours(); return h < 11 ? "Breakfast" : h < 16 ? "Lunch" : "Dinner"; };
-const COUNTRIES = [["SG", "Singapore", ["FairPrice", "Sheng Siong", "Cold Storage", "Giant"]], ["PH", "Philippines", ["SM Hypermarket", "Puregold", "Robinsons Supermarket", "S&R"]], ["MY", "Malaysia", ["Lotus's", "AEON", "Jaya Grocer"]], ["ID", "Indonesia", ["Alfamart", "Hypermart", "Superindo"]], ["TH", "Thailand", ["Tops", "Big C", "Lotus's"]], ["VN", "Vietnam", ["Co.opmart", "WinMart"]], ["HK", "Hong Kong", ["ParknShop", "Wellcome"]], ["AU", "Australia", ["Woolworths", "Coles", "Aldi"]], ["IN", "India", ["Reliance Smart", "DMart"]], ["GB", "United Kingdom", ["Tesco", "Sainsbury's", "Aldi"]], ["US", "United States", ["Walmart", "Target", "Trader Joe's"]]];
+const COUNTRIES = [["SG", "Singapore", ["FairPrice", "Sheng Siong", "Cold Storage", "Giant"]], ["PH", "Philippines", ["SM Hypermarket", "Puregold", "Robinsons Supermarket", "S&R"]], ["AU", "Australia", ["Woolworths", "Coles", "Aldi"]], ["DE", "Germany", ["Edeka", "REWE", "Lidl", "Aldi"]], ["US", "United States", ["Walmart", "Target", "Trader Joe's"]]];
 const R_TYPES = ["Full meal", "Snack", "Drink", "Dessert"];
 const R_STYLES = ["Vegetables only", "Vegan", "Seafood", "High protein", "Low calorie", "Low carb", "High fibre", "Low salt", "Quick (20 min)", "One-pot", "No-cook", "Air fryer", "Meal prep", "Budget-friendly", "Local dishes", "Kid-friendly", "Halal", "Gluten-free", "Dairy-free"];
 const R_LEVELS = ["Any", "Easy", "Medium", "Hard"];
-const guessCountry = () => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; return { "Asia/Singapore": "SG", "Asia/Manila": "PH", "Asia/Kuala_Lumpur": "MY", "Asia/Jakarta": "ID", "Asia/Bangkok": "TH", "Asia/Ho_Chi_Minh": "VN", "Asia/Hong_Kong": "HK", "Europe/London": "GB" }[tz] || "SG"; } catch { return "SG"; } };
+const guessCountry = () => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz.startsWith("Australia/")) return "AU"; if (/^America\/(New_York|Chicago|Denver|Phoenix|Los_Angeles|Anchorage)$|^Pacific\/Honolulu$/.test(tz)) return "US"; return { "Asia/Manila": "PH", "Europe/Berlin": "DE" }[tz] || "SG"; } catch { return "SG"; } };
 const safeUrl = u => /^https:\/\//i.test(u || "");
 
 // Ask for recipes with live web search; returns { recipes, sources }.
@@ -618,7 +618,7 @@ function Recipes({ remaining, onLog, onClose }) {
   const [result, setResult] = useState(null), [saved, setSaved] = useState([]), [open, setOpen] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [logged, setLogged] = useState(null);
   useEffect(() => { let live = true; (async () => {
     const p = await store.get("loop_recipe_prefs", null), last = await store.get("loop_recipes_last", null), sv = await store.get("loop_recipes_saved", []);
-    if (!live) return; const c = p?.country || guessCountry(); setCountry(c); setStoreName(p?.storeName ?? COUNTRIES.find(x => x[0] === c)?.[2][0] ?? ""); setResult(last); setSaved(sv); setReady(true);
+    if (!live) return; const keep = COUNTRIES.some(x => x[0] === p?.country), c = keep ? p.country : guessCountry(); setCountry(c); setStoreName((keep ? p.storeName : null) ?? COUNTRIES.find(x => x[0] === c)[2][0]); setResult(last); setSaved(sv); setReady(true);
   })(); return () => { live = false; }; }, []);
   const stores = COUNTRIES.find(c => c[0] === country)?.[2] || [];
   const canFit = remaining >= 50;
