@@ -47,4 +47,4 @@ async function run(req, res) {
 }
 
 // Searching and writing several recipes can take a while.
-export const config = { maxDuration: 120 };
+export const config = { maxDuration: 180 };
