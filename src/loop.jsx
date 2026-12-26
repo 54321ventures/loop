@@ -800,7 +800,7 @@ export default function Loop({ account: authAccount = null, onLogout = null }) {
   const streak = (() => { const h = isToday ? { ...history, [todayKey()]: { calories: caloriesEaten } } : history; let n = 0; const d = new Date(); for (;;) { const k = d.toISOString().slice(0, 10); if (h[k] && h[k].calories > 0) { n++; d.setDate(d.getDate() - 1); } else break; } return n; })();
 
   // Daily target follows the goal: recalculated from the latest weight, goal weight and days left (re-runs each new day).
-  useEffect(() => { if (!isToday || !setupDone || !data.profile || !data.targetDate || !(data.weight > 0)) return; const p = calcPlan(data.profile, data.weight, data.targetWeight, data.targetDate); setPlanInfo({ floored: p.floored, trueDate: p.trueDate, days: p.days }); if (p.goal !== data.calorieGoal) { if (data.calorieGoal > 0) setGoalNote({ from: data.calorieGoal, to: p.goal }); setData(d => ({ ...d, calorieGoal: p.goal, tdee: p.tdee, deficit: p.deficit })); } }, [data.weight, data.targetWeight, data.targetDate, setupDone, viewDate, todayKey()]);
+  useEffect(() => { if (!isToday || !setupDone || !data.profile || !data.targetDate || !(data.weight > 0)) return; const p = calcPlan(data.profile, data.weight, data.targetWeight, data.targetDate); setPlanInfo({ floored: p.floored, trueDate: p.trueDate, days: p.days, expected: (p.floored || p.capped) && p.trueDate > data.targetDate ? p.trueDate : data.targetDate }); if (p.goal !== data.calorieGoal) { if (data.calorieGoal > 0) setGoalNote({ from: data.calorieGoal, to: p.goal }); setData(d => ({ ...d, calorieGoal: p.goal, tdee: p.tdee, deficit: p.deficit })); } }, [data.weight, data.targetWeight, data.targetDate, setupDone, viewDate, todayKey()]);
   useEffect(() => { if (isToday && loaded) liveCfg.current = { ...liveCfg.current, ...pick(data, CFG_KEYS) }; }, [data, isToday, loaded]);
   useEffect(() => { if (!loaded || !setupDone) return; if (skipRef.current && skipRef.current.data === data && skipRef.current.foods === foods) return; (async () => { await store.set("loop_today:" + viewDate, { data, foods }); const nh = { ...history, [viewDate]: { calories: caloriesEaten, weight: data.weight || null, steps: data.steps, exercise: data.exercise, calorieGoal: data.calorieGoal } }; setHistory(nh); await store.set("loop_history", nh); })(); }, [data, foods, loaded, setupDone]);
 
@@ -815,7 +815,14 @@ export default function Loop({ account: authAccount = null, onLogout = null }) {
   const resetAll = async () => { if (!window.confirm("Reset all data? This cannot be undone.")) return; try { const ks = await window.storage.list(); (ks?.keys || []).filter(k => k.startsWith("loop_")).forEach(k => window.storage.delete(k)); } catch {} setModal(null); setSetupDone(false); setFoods([]); setFavourites([]); setPhotos([]); setHistory({}); setBodyLog({}); if (!authAccount) setAccount(null); };
   const doLogin = async (acc) => { setAccount(acc); await store.set("loop_account", acc); setModal("profile"); };
   const doLogout = async () => { if (onLogout) return onLogout(); setAccount(null); try { window.storage.delete("loop_account"); } catch {} };
-  const [pastFoods, setPastFoods] = useState([]), [planInfo, setPlanInfo] = useState(null), [goalNote, setGoalNote] = useState(null);
+  const [pastFoods, setPastFoods] = useState([]), [planInfo, setPlanInfo] = useState(null), [goalNote, setGoalNote] = useState(null), [dateAlert, setDateAlert] = useState(null);
+  // Alert when the expected goal date slips later than the one last acknowledged (small day-to-day rounding ignored).
+  useEffect(() => { const to = planInfo?.expected; if (!to) return; let live = true; (async () => {
+    const from = await store.get("loop_seen_date", null); if (!live) return;
+    if (from && (new Date(to) - new Date(from)) / 86400000 >= 3) { setDateAlert({ from, to }); return; }
+    setDateAlert(null); if (!from || to < from) await store.set("loop_seen_date", to);
+  })(); return () => { live = false; }; }, [planInfo]);
+  const ackDate = async () => { const to = dateAlert.to; setDateAlert(null); await store.set("loop_seen_date", to); };
   useEffect(() => { if (modal !== "food") return; let live = true; (async () => {
     const map = new Map();
     for (const k of ((await window.storage.list())?.keys || []).filter(k => k.startsWith("loop_today:"))) {
@@ -893,6 +900,10 @@ export default function Loop({ account: authAccount = null, onLogout = null }) {
             <span style={{ fontSize: 12, color: C.faint }}>Budget {budget} kcal</span>
             <span onClick={e => { e.stopPropagation(); sound.tap(); toggleDeduct(); }} style={{ fontSize: 12, color: C.soft, cursor: "pointer", borderBottom: `1px solid ${data.deductBurned ? C.cyan : C.stroke}` }}>Burned {burned} · {data.deductBurned ? "counted" : "off"}</span>
           </div>
+          {isToday && dateAlert && <div role="alert" onClick={e => e.stopPropagation()} style={{ marginTop: 10, padding: "10px 12px", borderRadius: 12, border: `1px solid ${C.amber}`, display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, color: C.ink, lineHeight: 1.5 }}>
+            <span style={{ flex: 1 }}>📅 Your goal date has moved from <b>{shortDate(dateAlert.from)}</b> to <b>{shortDate(dateAlert.to)}</b>.</span>
+            <button onClick={ackDate} style={{ border: "none", background: grad, color: "#fff", padding: "7px 12px", fontSize: 12, fontWeight: 700, borderRadius: 99, cursor: "pointer", fontFamily: FONT }}>Got it</button>
+          </div>}
           {isToday && planInfo && <div style={{ fontSize: 11, color: planInfo.floored ? (C.light ? "#A86A12" : C.amber) : C.faint, marginTop: 8, lineHeight: 1.5 }}>
             {planInfo.floored
               ? <>Target held at the {data.calorieGoal} kcal safe minimum: reaching {data.targetWeight} kg by {shortDate(data.targetDate)} would need a lower, unsafe target. Realistic date: {shortDate(planInfo.trueDate)}. Choose a later date and your target rises and adjusts as you go. <span onClick={e => { e.stopPropagation(); setSetupDone(false); }} style={{ textDecoration: "underline", cursor: "pointer", fontWeight: 700 }}>Change date</span></>
