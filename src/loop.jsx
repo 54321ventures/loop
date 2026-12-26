@@ -196,10 +196,10 @@ const sheetWrap = mkProxy(_sw);
 const sheet = mkProxy(_sh);
 const FONT = "var(--f), system-ui, sans-serif";
 const card = mkProxy(_cd);
-function Head({ title, onClose }) {
+function Head({ title, onClose, sub }) {
   return <div style={{ padding: "20px 22px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `1px solid ${C.stroke}` }}>
-    <div style={{ fontFamily: FONT, fontSize: 21, fontWeight: 700, color: C.ink, letterSpacing: "-0.02em" }}>{title}</div>
-    <div onClick={onClose} style={{ cursor: "pointer", width: 34, height: 34, borderRadius: "50%", background: C.glass, border: `1px solid ${C.stroke}`, display: "flex", alignItems: "center", justifyContent: "center", color: C.soft, fontSize: 15 }}>✕</div>
+    <div style={{ minWidth: 0, flex: 1 }}><div style={{ fontFamily: FONT, fontSize: 21, fontWeight: 700, color: C.ink, letterSpacing: "-0.02em" }}>{title}</div>{sub}</div>
+    <div onClick={onClose} style={{ cursor: "pointer", width: 34, height: 34, borderRadius: "50%", background: C.glass, border: `1px solid ${C.stroke}`, display: "flex", alignItems: "center", justifyContent: "center", color: C.soft, fontSize: 15, flexShrink: 0, marginLeft: 12 }}>✕</div>
   </div>;
 }
 function Bar({ value, max, color }) {
@@ -727,18 +727,16 @@ function Recipes({ budget, remaining, onLog, onClose }) {
       </div>}
     </div>; };
   return <div style={{ ...sheetWrap }} onClick={onClose}><div onClick={e => e.stopPropagation()} style={{ ...sheet }}>
-    <Head title="Recipes" onClose={onClose} />
+    <Head title="Recipes" onClose={onClose} sub={
+      <button onClick={() => setChoosing(c => !c)} disabled={loading || !ready} aria-expanded={choosing} style={{ display: "block", maxWidth: "100%", textAlign: "left", border: "none", background: "transparent", padding: "3px 0 0", fontSize: 13, color: C.soft, cursor: "pointer", fontFamily: FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{!ready && !spot && !loc ? "Finding your location…" : <>Shopping near <b style={{ color: C.ink }}>{spot ? spot.label : loc?.why === "outside" ? place : `you · ${place}`}</b> ▾</>}</button>} />
     <div style={{ flex: 1, overflowY: "auto", padding: "16px 20px 28px" }}>
-      <div style={row}>{chip("For you", tab === "list", () => setTab("list"))}{chip(`Saved (${saved.length})`, tab === "saved", () => setTab("saved"))}</div>
+      {choosing && <div style={{ marginTop: -6, marginBottom: 14 }}><LocationChooser onPick={moveTo} /></div>}
+      <div style={{ ...row, alignItems: "center" }}>{chip("For you", tab === "list", () => setTab("list"))}{chip(`Saved (${saved.length})`, tab === "saved", () => setTab("saved"))}
+        {tab === "list" && <button onClick={() => setOptions(o => !o)} style={{ marginLeft: "auto", border: "none", background: "transparent", color: C.violet, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>{options ? "Hide filters" : "Filters"}</button>}</div>
       {tab === "saved" ? <div style={{ marginTop: 16 }}>{saved.length ? saved.map(item) : <div style={{ fontSize: 13, color: C.faint, textAlign: "center", marginTop: 30 }}>Tap ☆ on a meal to keep it here.</div>}</div> : <>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 14 }}>
-          <button onClick={() => setChoosing(c => !c)} disabled={loading || !ready} aria-expanded={choosing} style={{ flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "transparent", padding: 0, fontSize: 13, fontWeight: 600, color: C.ink, cursor: "pointer", fontFamily: FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>📍 {spot ? `${spot.label} · ${place}` : loc ? `Current location · ${place}` : "Finding your location…"} ▾</button>
-          <button onClick={() => setOptions(o => !o)} style={{ border: "none", background: "transparent", color: C.violet, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>{options ? "Hide filters" : "Filters"}</button>
-        </div>
-        {choosing && <LocationChooser onPick={moveTo} />}
-        {!spot && loc?.why === "off" && <div style={{ fontSize: 12, color: C.amber, marginTop: 4, lineHeight: 1.5 }}>Location access is off, so this is based on your phone's time zone. Allow location for Loop, or tap 📍 to type an address. Then <span onClick={relocate} style={{ textDecoration: "underline", cursor: "pointer", fontWeight: 700 }}>try again</span>.</div>}
+        {!spot && loc?.why === "off" && <div style={{ fontSize: 12, color: C.amber, marginTop: 4, lineHeight: 1.5 }}>Location access is off, so this is based on your phone's time zone. Allow location for Loop, or tap the location above to type an address. Then <span onClick={relocate} style={{ textDecoration: "underline", cursor: "pointer", fontWeight: 700 }}>try again</span>.</div>}
         {!spot && loc?.why === "outside" && <div style={{ fontSize: 12, color: C.amber, marginTop: 4 }}>Your location isn't covered yet, so showing ideas for Singapore.</div>}
-        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: C.ink, marginTop: 10, cursor: "pointer" }}><input type="checkbox" checked={fit} onChange={e => toggleFit(e.target.checked)} />Keep within my calorie budget ({Math.max(0, remaining)} kcal left)</label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: C.ink, marginTop: 14, cursor: "pointer" }}><input type="checkbox" checked={fit} onChange={e => toggleFit(e.target.checked)} />Keep within my calorie budget ({Math.max(0, remaining)} kcal left)</label>
         {options && <div>
           <div style={lab}>Style · optional</div><div style={row}>{R_STYLES.map(s => chip(s, styles.includes(s), () => setStyles(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s])))}</div>
           <input value={craving} onChange={e => setCraving(e.target.value)} placeholder="Craving or ingredient (optional)" style={{ ...field, marginTop: 14 }} />
