@@ -27,16 +27,18 @@ async function run(req, res) {
 
   // Web search is opt-in per request; the tool and its limits are fixed here, never taken from the browser.
   const tools = search ? [{ type: "web_search_20250305", name: "web_search", max_uses: 3, ...(/^[A-Z]{2}$/.test(search.country || "") ? { user_location: { type: "approximate", country: search.country } } : {}) }] : undefined;
-  const cap = search ? 8000 : 2000;
+  const cap = search ? 16000 : 2000; // the model's thinking counts toward this limit too
+  let effort = search ? { effort: "low" } : undefined; // less thinking: quicker, and more room for the answer
   const convo = [...messages], content = [];
   for (let turn = 0; turn < 3; turn++) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: AI_MODEL || "claude-sonnet-5-5", max_tokens: Math.min(+max_tokens || 1000, cap), system, messages: convo, tools }),
+      body: JSON.stringify({ model: AI_MODEL || "claude-sonnet-5-5", max_tokens: Math.min(+max_tokens || 1000, cap), system, messages: convo, tools, output_config: effort }),
     });
     const raw = await r.text();
     // Search can't be localised to every country (e.g. SG). The prompt already names the place, so retry without it.
+    if (r.status === 400 && effort && /effort|output_config/i.test(raw)) { effort = undefined; turn--; continue; } // a model without the setting
     if (r.status === 400 && tools?.[0].user_location && /country|location/i.test(raw)) { delete tools[0].user_location; turn--; continue; }
     if (!r.ok || !search) return res.status(r.status).setHeader("content-type", "application/json").send(raw);
     const j = JSON.parse(raw);
