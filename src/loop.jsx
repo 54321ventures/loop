@@ -346,7 +346,7 @@ function Glass({ filled, onClick }) {
 }
 function Setup({ initial, onDone }) {
   const [step, setStep] = useState(0);
-  const [f, setF] = useState(initial || { sex: "female", age: 45, heightCm: 160, weightKg: 56.5, activity: "light", targetWeight: 53, targetDate: "" });
+  const [f, setF] = useState(() => ({ sex: "female", age: 45, heightCm: 160, weightKg: 56.5, activity: "light", targetWeight: 53, targetDate: "", ...(initial || {}) })); // a saved profile may be partial
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   const eff = f.targetDate || steadyDate(f.weightKg, f.targetWeight);
   const plan = calcPlan(f, f.weightKg, f.targetWeight, eff);
@@ -626,25 +626,27 @@ async function findRecipes({ country, storeName, styles, craving, budget }) {
 
 function Recipes({ budget, remaining, onLog, onClose }) {
   const [ready, setReady] = useState(false), [tab, setTab] = useState("list");
-  const [detected] = useState(guessCountry);
-  const country = detected || "SG", [, place, stores] = COUNTRIES.find(c => c[0] === country), storeName = stores.join(", ");
+  const [detected] = useState(guessCountry), [picked, setPicked] = useState(""); // "" = follow the detected location
+  const infoFor = code => COUNTRIES.find(c => c[0] === code) || COUNTRIES[0];
+  const country = picked || detected || "SG", [, place] = infoFor(country);
   const [styles, setStyles] = useState([]), [craving, setCraving] = useState(""), [fit, setFit] = useState(true), [options, setOptions] = useState(false);
   const [result, setResult] = useState(null), [saved, setSaved] = useState([]), [open, setOpen] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [logged, setLogged] = useState(null);
   const busy = useRef(false);
-  const search = async (within = fit) => {
+  const search = async (within = fit, code = country) => {
     if (busy.current) return; busy.current = true; setLoading(true); setError(""); setOpen(null);
-    store.set("loop_recipe_prefs", { fit: within, styles });
-    try { const r = await findRecipes({ country, storeName, styles, craving: craving.trim(), budget: within ? budget : 0 }); await store.set("loop_recipes_last", r); setResult(r); }
+    store.set("loop_recipe_prefs", { fit: within, styles, picked: code === (detected || "SG") ? "" : code });
+    try { const r = await findRecipes({ country: code, storeName: infoFor(code)[2].join(", "), styles, craving: craving.trim(), budget: within ? budget : 0 }); await store.set("loop_recipes_last", r); setResult(r); }
     catch (e) { setError(e.message); } finally { busy.current = false; setLoading(false); }
   };
   useEffect(() => { let live = true; (async () => {
     const p = await store.get("loop_recipe_prefs", null), last = await store.get("loop_recipes_last", null), sv = await store.get("loop_recipes_saved", []);
     if (!live) return;
-    const within = p?.fit !== false;
-    setFit(within); setStyles((p?.styles || []).filter(s => R_STYLES.includes(s))); setSaved(sv); setReady(true);
-    if (last?.country === country) setResult(last); else search(within);
+    const within = p?.fit !== false, chosen = COUNTRIES.some(x => x[0] === p?.picked) ? p.picked : "", code = chosen || detected || "SG";
+    setPicked(chosen); setFit(within); setStyles((p?.styles || []).filter(s => R_STYLES.includes(s))); setSaved(sv); setReady(true);
+    if (last?.country === code) setResult(last); else search(within, code);
   })(); return () => { live = false; }; }, []);
-  const toggleFit = v => { setFit(v); store.set("loop_recipe_prefs", { fit: v, styles }); };
+  const toggleFit = v => { setFit(v); store.set("loop_recipe_prefs", { fit: v, styles, picked }); };
+  const changeCountry = v => { const code = v || detected || "SG"; setPicked(v); store.set("loop_recipe_prefs", { fit, styles, picked: v }); if (code !== country) { setResult(null); search(fit, code); } };
   const list = result?.recipes || [], shown = fit ? list.filter(r => r.calories <= remaining) : list, hidden = list.length - shown.length;
   const isSaved = r => saved.some(s => s.name === r.name);
   const toggleSave = r => { const n = isSaved(r) ? saved.filter(s => s.name !== r.name) : [r, ...saved]; setSaved(n); store.set("loop_recipes_saved", n); };
@@ -677,10 +679,15 @@ function Recipes({ budget, remaining, onLog, onClose }) {
       <div style={row}>{chip("For you", tab === "list", () => setTab("list"))}{chip(`Saved (${saved.length})`, tab === "saved", () => setTab("saved"))}</div>
       {tab === "saved" ? <div style={{ marginTop: 16 }}>{saved.length ? saved.map(item) : <div style={{ fontSize: 13, color: C.faint, textAlign: "center", marginTop: 30 }}>Tap ☆ on a meal to keep it here.</div>}</div> : <>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 14 }}>
-          <span style={{ fontSize: 13, color: C.soft }}>📍 {place}</span>
+          <label style={{ fontSize: 13, color: C.soft, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>📍
+            <select aria-label="Country" value={picked} disabled={loading || !ready} onChange={e => changeCountry(e.target.value)} style={{ background: "transparent", border: "none", color: C.ink, fontSize: 16, fontWeight: 600, fontFamily: FONT, cursor: "pointer", outline: "none" }}>
+              <option value="" style={{ color: "#111" }}>{infoFor(detected || "SG")[1]} (auto)</option>
+              {COUNTRIES.filter(c => c[0] !== (detected || "SG")).map(([v, l]) => <option key={v} value={v} style={{ color: "#111" }}>{l}</option>)}
+            </select>
+          </label>
           <button onClick={() => setOptions(o => !o)} style={{ border: "none", background: "transparent", color: C.violet, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>{options ? "Hide filters" : "Filters"}</button>
         </div>
-        {!detected && ready && <div style={{ fontSize: 12, color: C.amber, marginTop: 4 }}>Couldn't detect your country, so showing ideas for Singapore.</div>}
+        {!detected && !picked && ready && <div style={{ fontSize: 12, color: C.amber, marginTop: 4 }}>Couldn't detect your country, so showing ideas for Singapore.</div>}
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: C.ink, marginTop: 10, cursor: "pointer" }}><input type="checkbox" checked={fit} onChange={e => toggleFit(e.target.checked)} />Keep within my calorie budget ({Math.max(0, remaining)} kcal left)</label>
         {options && <div>
           <div style={lab}>Style · optional</div><div style={row}>{R_STYLES.map(s => chip(s, styles.includes(s), () => setStyles(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s])))}</div>
@@ -970,7 +977,7 @@ export default function Loop({ account: authAccount = null, onLogout = null }) {
 
   const FONTCSS = `@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=Fraunces:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');${themeVars()}`;
   if (!loaded) return <div style={{ minHeight: "100vh", background: C.bg0, display: "flex", alignItems: "center", justifyContent: "center", color: C.faint, fontFamily: FONT }}><style>{FONTCSS}</style>Loading…</div>;
-  if (!setupDone) return <><style>{`${FONTCSS}*{box-sizing:border-box;margin:0;padding:0;}html,body{overflow-x:hidden;max-width:100%;overscroll-behavior-x:none;}body{font-family:${FONT};background:${C.bg0};}`}</style><Setup initial={data.profile} onDone={async (cfg) => { setData(d => ({ ...d, ...cfg })); await store.set("loop_config", { calorieGoal: cfg.calorieGoal, tdee: cfg.tdee, deficit: cfg.deficit, targetWeight: cfg.targetWeight, targetDate: cfg.targetDate, weight: cfg.weight, profile: cfg.profile, deductBurned: data.deductBurned, soundOn: data.soundOn, theme }); setSetupDone(true); }} /></>;
+  if (!setupDone) return <><style>{`${FONTCSS}*{box-sizing:border-box;margin:0;padding:0;}html,body{overflow-x:hidden;max-width:100%;overscroll-behavior-x:none;}body{font-family:${FONT};background:${C.bg0};}`}</style><Setup initial={data.profile ? { weightKg: data.weight || 56.5, targetWeight: data.targetWeight, targetDate: data.targetDate || "", ...data.profile } : undefined} onDone={async (cfg) => { setData(d => ({ ...d, ...cfg })); await store.set("loop_config", { calorieGoal: cfg.calorieGoal, tdee: cfg.tdee, deficit: cfg.deficit, targetWeight: cfg.targetWeight, targetDate: cfg.targetDate, weight: cfg.weight, profile: cfg.profile, deductBurned: data.deductBurned, soundOn: data.soundOn, theme }); setSetupDone(true); }} /></>;
 
   const today = (isToday ? "Today · " : viewDate === shiftDay(todayKey(), -1) ? "Yesterday · " : "") + new Date(viewDate + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   const arrow = { cursor: "pointer", fontSize: 24, lineHeight: "20px", color: C.soft, padding: "6px 12px", userSelect: "none", flexShrink: 0 };
