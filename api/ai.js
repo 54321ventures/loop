@@ -36,6 +36,8 @@ async function run(req, res) {
       body: JSON.stringify({ model: AI_MODEL || "claude-sonnet-5-5", max_tokens: Math.min(+max_tokens || 1000, cap), system, messages: convo, tools }),
     });
     const raw = await r.text();
+    // Search can't be localised to every country (e.g. SG). The prompt already names the place, so retry without it.
+    if (r.status === 400 && tools?.[0].user_location && /country|location/i.test(raw)) { delete tools[0].user_location; turn--; continue; }
     if (!r.ok || !search) return res.status(r.status).setHeader("content-type", "application/json").send(raw);
     const j = JSON.parse(raw);
     content.push(...(j.content || []));
