@@ -586,7 +586,7 @@ function Progress({ history, bodyLog, data, onClose }) {
 const mealNow = type => { if (type !== "Full meal") return "Snack"; const h = new Date().getHours(); return h < 11 ? "Breakfast" : h < 16 ? "Lunch" : "Dinner"; };
 const COUNTRIES = [["SG", "Singapore", ["FairPrice", "Sheng Siong", "Cold Storage", "Giant"]], ["PH", "Philippines", ["SM Hypermarket", "Puregold", "Robinsons Supermarket", "S&R"]], ["MY", "Malaysia", ["Lotus's", "AEON", "Jaya Grocer"]], ["ID", "Indonesia", ["Alfamart", "Hypermart", "Superindo"]], ["TH", "Thailand", ["Tops", "Big C", "Lotus's"]], ["VN", "Vietnam", ["Co.opmart", "WinMart"]], ["HK", "Hong Kong", ["ParknShop", "Wellcome"]], ["AU", "Australia", ["Woolworths", "Coles", "Aldi"]], ["IN", "India", ["Reliance Smart", "DMart"]], ["GB", "United Kingdom", ["Tesco", "Sainsbury's", "Aldi"]], ["US", "United States", ["Walmart", "Target", "Trader Joe's"]]];
 const R_TYPES = ["Full meal", "Snack", "Drink", "Dessert"];
-const R_STYLES = ["Vegetables only", "High protein", "Quick (20 min)", "Low calorie"];
+const R_STYLES = ["Vegetables only", "Vegan", "Seafood", "High protein", "Low calorie", "Low carb", "High fibre", "Low salt", "Quick (20 min)", "One-pot", "No-cook", "Air fryer", "Meal prep", "Budget-friendly", "Local dishes", "Kid-friendly", "Halal", "Gluten-free", "Dairy-free"];
 const R_LEVELS = ["Any", "Easy", "Medium", "Hard"];
 const guessCountry = () => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; return { "Asia/Singapore": "SG", "Asia/Manila": "PH", "Asia/Kuala_Lumpur": "MY", "Asia/Jakarta": "ID", "Asia/Bangkok": "TH", "Asia/Ho_Chi_Minh": "VN", "Asia/Hong_Kong": "HK", "Europe/London": "GB" }[tz] || "SG"; } catch { return "SG"; } };
 const safeUrl = u => /^https:\/\//i.test(u || "");
