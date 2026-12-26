@@ -22,12 +22,27 @@ async function run(req, res) {
     if (req.headers["x-app-passcode"] !== APP_PASSCODE) return res.status(401).json({ error: "Wrong or missing passcode" });
   }
 
-  const { system, messages, max_tokens } = req.body || {};
+  const { system, messages, max_tokens, search } = req.body || {};
   if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: "messages required" });
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: AI_MODEL || "claude-sonnet-5-5", max_tokens: Math.min(+max_tokens || 1000, 2000), system, messages }),
-  });
-  res.status(r.status).setHeader("content-type", "application/json").send(await r.text());
+
+  // Web search is opt-in per request; the tool and its limits are fixed here, never taken from the browser.
+  const tools = search ? [{ type: "web_search_20250305", name: "web_search", max_uses: 3, ...(/^[A-Z]{2}$/.test(search.country || "") ? { user_location: { type: "approximate", country: search.country } } : {}) }] : undefined;
+  const cap = search ? 8000 : 2000;
+  const convo = [...messages], content = [];
+  for (let turn = 0; turn < 3; turn++) {
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: AI_MODEL || "claude-sonnet-5-5", max_tokens: Math.min(+max_tokens || 1000, cap), system, messages: convo, tools }),
+    });
+    const raw = await r.text();
+    if (!r.ok || !search) return res.status(r.status).setHeader("content-type", "application/json").send(raw);
+    const j = JSON.parse(raw);
+    content.push(...(j.content || []));
+    if (j.stop_reason !== "pause_turn" || turn === 2) return res.status(200).json({ ...j, content });
+    convo.push({ role: "assistant", content: j.content }); // long search turn: hand it back to continue
+  }
 }
+
+// Searching and writing several recipes can take a while.
+export const config = { maxDuration: 120 };
