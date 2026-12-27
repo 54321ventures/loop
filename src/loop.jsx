@@ -220,7 +220,6 @@ const PhotoBtns = ({ onPhoto, idns }) => {
       <label htmlFor={idns + "c"} style={s}>📷 Camera<input id={idns + "c"} type="file" accept="image/*" capture="environment" onChange={onPhoto} style={ov} /></label>
       <label htmlFor={idns + "u"} style={s}>🖼 Upload<input id={idns + "u"} type="file" accept="image/*" onChange={onPhoto} style={ov} /></label>
     </div>
-    <div style={{ fontSize: 10.5, color: C.faint, marginTop: 8, textAlign: "center" }}>If a tap does nothing, your device may block in-app camera access — try claude.ai in a browser.</div>
   </div>;
 };
 
@@ -391,10 +390,11 @@ function Setup({ initial, onDone }) {
 }
 
 function FoodLog({ goal, macroGoals, entries, favourites, pastFoods = [], onAdd, onRemove, onToggleFav, onClose }) {
-  const [desc, setDesc] = useState(""), [loading, setLoading] = useState(false), [status, setStatus] = useState(""), [draft, setDraft] = useState(null), [preview, setPreview] = useState(null), [meal, setMeal] = useState("Breakfast"), [q, setQ] = useState(""), [added, setAdded] = useState("");
+  const [desc, setDesc] = useState(""), [loading, setLoading] = useState(false), [status, setStatus] = useState(""), [draft, setDraft] = useState(null), [preview, setPreview] = useState(null), [meal, setMeal] = useState("Breakfast"), [q, setQ] = useState(""), [added, setAdded] = useState(""), [mode, setMode] = useState("photo");
+  const flash = (name) => { setAdded(`Added ${name} to ${meal} ✓`); setTimeout(() => setAdded(""), 2500); };
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = terms.length ? pastFoods.filter(f => terms.every(t => f.name.toLowerCase().includes(t))).slice(0, 8) : pastFoods.slice(0, 3);
-  const addPast = (f) => { onAdd({ id: Date.now(), name: f.name, calories: f.calories, protein: f.protein || 0, fat: f.fat || 0, fibre: f.fibre || 0, sugar: f.sugar || 0, netCarbs: f.netCarbs || 0, meal }); setAdded(`Added ${f.name} to ${meal} ✓`); setQ(""); setTimeout(() => setAdded(""), 2500); };
+  const addPast = (f) => { onAdd({ id: Date.now(), name: f.name, calories: f.calories, protein: f.protein || 0, fat: f.fat || 0, fibre: f.fibre || 0, sugar: f.sugar || 0, netCarbs: f.netCarbs || 0, meal }); flash(f.name); setQ(""); };
   const sum = (k) => entries.reduce((s, e) => s + (e[k] || 0), 0);
   const total = sum("calories"), remaining = goal - total;
   const macros = { protein: sum("protein"), fat: sum("fat"), netCarbs: sum("netCarbs"), fibre: sum("fibre"), sugar: sum("sugar") };
@@ -408,7 +408,7 @@ function FoodLog({ goal, macroGoals, entries, favourites, pastFoods = [], onAdd,
   const blank = (name) => ({ manual: true, name, calories: "", protein: 0, fat: 0, fibre: 0, sugar: 0, netCarbs: 0 });
   const estimate = async () => { if (!desc.trim()) { setStatus("Type a food first."); return; } setLoading(true); setStatus("Estimating…"); setDraft(null); try { const p = await parse(desc); setDraft({ ...p, name: p.name || desc.trim() }); setStatus(""); } catch (e) { setDraft(blank(desc.trim())); setStatus(e.message + " — enter the kcal below and press Add."); } finally { setLoading(false); } };
   const onPhoto = async (e) => { const file = e.target.files?.[0]; if (!file) return; setLoading(true); setStatus("Analysing photo…"); setDraft(null); try { const b64 = await fileToB64(file); setPreview(`data:image/jpeg;base64,${b64}`); const p = await parse([{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } }, { type: "text", text: "Estimate calories and macros of this meal." }]); setDraft({ ...p, name: p.name || "Photo meal" }); setStatus(""); } catch (err) { setDraft(blank("Photo meal")); setStatus(err.message + " — enter the kcal below and press Add."); } finally { setLoading(false); e.target.value = ""; } };
-  const addDraft = () => { if (!draft) return; const cal = Math.round(+draft.calories); if (!draft.name.trim() || !(cal >= 0) || draft.calories === "") { setStatus("Add a name and kcal first."); return; } const { manual, ...clean } = draft; onAdd({ id: Date.now(), ...clean, name: draft.name.trim(), calories: cal, meal }); setDraft(null); setPreview(null); setDesc(""); setStatus(""); };
+  const addDraft = () => { if (!draft) return; const cal = Math.round(+draft.calories); if (!draft.name.trim() || !(cal >= 0) || draft.calories === "") { setStatus("Add a name and kcal first."); return; } const { manual, ...clean } = draft; onAdd({ id: Date.now(), ...clean, name: draft.name.trim(), calories: cal, meal }); flash(draft.name.trim()); setDraft(null); setPreview(null); setDesc(""); setStatus(""); };
   const discardDraft = () => { setDraft(null); setPreview(null); setStatus(""); };
   const isFav = (n) => favourites.some(f => f.name === n);
   const macroChip = (label, v, g, col) => <div style={{ flex: "1 1 84px", minWidth: 78, ...card, padding: "10px 12px" }}><div style={{ fontSize: 11, color: C.faint, fontWeight: 600 }}>{label}</div><div style={{ fontSize: 16, color: C.ink, fontWeight: 700, margin: "2px 0 6px" }}>{v}<span style={{ fontSize: 11, color: C.faint, fontWeight: 500 }}> /{g}g</span></div><Bar value={v} max={g} color={col} /></div>;
@@ -420,37 +420,47 @@ function FoodLog({ goal, macroGoals, entries, favourites, pastFoods = [], onAdd,
         <div style={{ textAlign: "right" }}><div style={{ fontSize: 11, color: C.faint, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em" }}>{remaining >= 0 ? "Left" : "Over"}</div><div style={{ fontFamily: FONT, fontSize: 38, fontWeight: 800, color: remaining >= 0 ? C.lime : C.coral, lineHeight: 1 }}>{Math.abs(remaining)}</div></div>
       </div>
       <div style={{ marginBottom: 16 }}><Bar value={total} max={goal} /></div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 18 }}>
+      <div style={{ fontSize: 11, color: C.faint, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 8 }}>1 · Which meal?</div>
+      <div style={{ display: "flex", gap: 6, marginBottom: 14, background: C.glass, borderRadius: 99, padding: 4, border: `1px solid ${C.stroke}` }}>{MEALS.map(m => <button key={m} onClick={() => setMeal(m)} style={{ flex: 1, border: "none", background: meal === m ? grad : "transparent", color: meal === m ? "#fff" : C.soft, padding: "8px 0", fontSize: 12, fontWeight: 600, borderRadius: 99, cursor: "pointer", fontFamily: FONT }}>{m}</button>)}</div>
+      <div style={{ fontSize: 11, color: C.faint, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 8 }}>2 · How do you want to add it?</div>
+      <div role="tablist" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>{[["photo", "📷", "Photo", "Scan a meal"], ["describe", "✏️", "Describe", "Type it in"], ["history", "🕘", "History", "Log again"]].map(([k, icon, title, hint]) => <button key={k} role="tab" aria-selected={mode === k} disabled={loading} onClick={() => { if (k !== mode) { discardDraft(); setMode(k); } }} style={{ border: `1.5px solid ${mode === k ? C.violet : C.stroke}`, background: mode === k ? `${C.violet}22` : C.glass, borderRadius: 16, padding: "12px 4px", cursor: "pointer", fontFamily: FONT }}><div style={{ fontSize: 22 }}>{icon}</div><div style={{ fontSize: 13, fontWeight: 700, color: C.ink, marginTop: 4 }}>{title}</div><div style={{ fontSize: 11, color: C.faint, marginTop: 2 }}>{hint}</div></button>)}</div>
+      <div style={{ ...card, padding: 14 }}>
+      {mode === "photo" && <>
+        <PhotoBtns onPhoto={onPhoto} idns="food" />
+        {preview && <img src={preview} alt="" style={{ width: "100%", marginTop: 12, maxHeight: 140, objectFit: "cover", borderRadius: 16, border: `1px solid ${C.stroke}` }} />}
+        {!draft && !status && <div style={{ fontSize: 12, color: C.faint, marginTop: 10, textAlign: "center" }}>Snap your meal and the calories are estimated for you.</div>}
+      </>}
+      {mode === "describe" && <>
+        <input value={desc} onChange={e => setDesc(e.target.value)} placeholder="e.g. 2 eggs on toast" onKeyDown={e => e.key === "Enter" && estimate()} style={{ width: "100%", background: C.glass, border: `1px solid ${C.stroke}`, borderRadius: 14, padding: "13px 14px", fontSize: 16, outline: "none", color: C.ink, marginBottom: 10, fontFamily: FONT }} />
+        <div style={{ display: "flex" }}><button onClick={estimate} style={{ flex: 1, border: "none", background: grad, color: "#fff", padding: 11, fontSize: 13, fontWeight: 700, cursor: "pointer", borderRadius: 14, fontFamily: FONT, opacity: loading ? .6 : 1 }}>{loading ? "Working…" : "✨ Estimate"}</button></div>
+      </>}
+      {mode !== "history" && <>
+      {draft && <div style={{ fontSize: 12, color: C.soft, marginTop: 9, lineHeight: 1.5 }}>
+        <b style={{ color: C.ink, fontWeight: 600 }}>{draft.name}</b> · {draft.manual ? <input value={draft.calories} onChange={e => setDraft(d => ({ ...d, calories: e.target.value }))} type="number" inputMode="numeric" placeholder="kcal" style={{ width: 54, background: C.glass, border: `1px solid ${C.stroke}`, borderRadius: 8, padding: "2px 6px", fontSize: 12, outline: "none", color: C.ink, fontFamily: FONT }} /> : <b style={{ color: C.ink, fontWeight: 600 }}>{draft.calories} kcal</b>}
+        {(draft.protein || draft.fat || draft.netCarbs || draft.fibre || draft.sugar) ? ` · P ${draft.protein} · Fat ${draft.fat} · NC ${draft.netCarbs} · Fib ${draft.fibre} · S ${draft.sugar}` : ""} <span onClick={discardDraft} style={{ cursor: "pointer", color: C.faint, marginLeft: 6 }}>✕</span>
+      </div>}
+      {status && <div style={{ fontSize: 12.5, color: C.coral, marginTop: 10, lineHeight: 1.4 }}>{status}</div>}
+        {draft && <div style={{ display: "flex", marginTop: 10 }}><button onClick={addDraft} disabled={!draft} style={{ flex: 1, border: "none", background: grad, color: "#fff", padding: 13, fontSize: 13, fontWeight: 700, cursor: draft ? "pointer" : "default", borderRadius: 14, fontFamily: FONT, opacity: draft ? 1 : 0.45 }}>＋ Add to {meal}</button></div>}
+      </>}
+      {mode === "history" && <>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Search foods you've logged…" style={{ width: "100%", background: C.glass, border: `1px solid ${C.stroke}`, borderRadius: 14, padding: "13px 14px", fontSize: 16, outline: "none", color: C.ink, fontFamily: FONT }} />
+        {pastFoods.length > 0 && <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 11, color: C.faint, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 10 }}>{terms.length ? "Matches" : "Recent"} · tap to add</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{matches.map(f => <button key={f.name} onClick={() => addPast(f)} title={`Last logged ${f.date}${f.count > 1 ? ` · ${f.count}×` : ""}`} style={{ border: `1px solid ${C.stroke}`, background: C.glass, padding: "8px 13px", fontSize: 12.5, color: C.soft, cursor: "pointer", borderRadius: 99, fontFamily: FONT }}>{f.name} · {f.calories}</button>)}</div>
+          {terms.length > 0 && matches.length === 0 && <div style={{ fontSize: 12.5, color: C.faint }}>No matches — use Describe or Photo to add it.</div>}
+        </div>}
+        {pastFoods.length === 0 && <div style={{ fontSize: 12.5, color: C.faint, marginTop: 10 }}>Nothing logged yet — foods you add will show up here.</div>}
+      {favourites.length > 0 && <div style={{ marginTop: 16 }}><div style={{ fontSize: 11, color: C.faint, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 10 }}>Favourites</div><div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{favourites.map((fa, i) => <button key={i} onClick={() => { onAdd({ id: Date.now(), ...fa, meal }); flash(fa.name); }} style={{ border: `1px solid ${C.stroke}`, background: C.glass, padding: "8px 13px", fontSize: 12.5, color: C.soft, cursor: "pointer", borderRadius: 99, fontFamily: FONT }}>{fa.name} · {fa.calories}</button>)}</div></div>}
+      </>}
+      {added && <div role="status" style={{ fontSize: 12.5, color: C.lime, marginTop: 10, fontWeight: 600 }}>{added}</div>}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 18 }}>
         {macroChip("Protein", macros.protein, macroGoals.protein, C.violet)}
         {macroChip("Fat", macros.fat, macroGoals.fat, C.amber)}
         {macroChip("Net carbs", macros.netCarbs, macroGoals.netCarbs, C.sky)}
         {macroChip("Fibre", macros.fibre, macroGoals.fibre, C.lime)}
         {macroChip("Sugar", macros.sugar, macroGoals.sugar, C.coral)}
       </div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 14, background: C.glass, borderRadius: 99, padding: 4, border: `1px solid ${C.stroke}` }}>{MEALS.map(m => <button key={m} onClick={() => setMeal(m)} style={{ flex: 1, border: "none", background: meal === m ? grad : "transparent", color: meal === m ? "#fff" : C.soft, padding: "8px 0", fontSize: 12, fontWeight: 600, borderRadius: 99, cursor: "pointer", fontFamily: FONT }}>{m}</button>)}</div>
-      <PhotoBtns onPhoto={onPhoto} idns="food" />
-      {preview && <img src={preview} alt="" style={{ width: "100%", margin: "14px 0", maxHeight: 140, objectFit: "cover", borderRadius: 16, border: `1px solid ${C.stroke}` }} />}
-      <input value={desc} onChange={e => setDesc(e.target.value)} placeholder="Describe a food…" onKeyDown={e => e.key === "Enter" && estimate()} style={{ width: "100%", background: C.glass, border: `1px solid ${C.stroke}`, borderRadius: 14, padding: "13px 14px", fontSize: 15, outline: "none", color: C.ink, margin: "14px 0", fontFamily: FONT }} />
-      <div style={{ display: "flex", gap: 10 }}>
-        <button onClick={estimate} style={{ flex: 1, border: "none", background: grad, color: "#fff", padding: 11, fontSize: 13, fontWeight: 700, cursor: "pointer", borderRadius: 14, fontFamily: FONT, opacity: loading ? .6 : 1 }}>{loading ? "Working…" : "✨ Estimate"}</button>
-        <button onClick={addDraft} disabled={!draft} style={{ border: `1px solid ${C.stroke}`, background: draft ? C.glassBright : C.glass, color: C.ink, padding: "0 20px", fontSize: 13, fontWeight: 700, cursor: draft ? "pointer" : "default", borderRadius: 14, fontFamily: FONT, opacity: draft ? 1 : 0.45 }}>＋ Add</button>
-      </div>
-      {draft && <div style={{ fontSize: 12, color: C.soft, marginTop: 9, lineHeight: 1.5 }}>
-        <b style={{ color: C.ink, fontWeight: 600 }}>{draft.name}</b> · {draft.manual ? <input value={draft.calories} onChange={e => setDraft(d => ({ ...d, calories: e.target.value }))} type="number" inputMode="numeric" placeholder="kcal" style={{ width: 54, background: C.glass, border: `1px solid ${C.stroke}`, borderRadius: 8, padding: "2px 6px", fontSize: 12, outline: "none", color: C.ink, fontFamily: FONT }} /> : <b style={{ color: C.ink, fontWeight: 600 }}>{draft.calories} kcal</b>}
-        {(draft.protein || draft.fat || draft.netCarbs || draft.fibre || draft.sugar) ? ` · P ${draft.protein} · Fat ${draft.fat} · NC ${draft.netCarbs} · Fib ${draft.fibre} · S ${draft.sugar}` : ""} <span onClick={discardDraft} style={{ cursor: "pointer", color: C.faint, marginLeft: 6 }}>✕</span>
-      </div>}
-      {status && <div style={{ fontSize: 12.5, color: C.coral, marginTop: 10, lineHeight: 1.4 }}>{status}</div>}
-      <div style={{ marginTop: 18 }}>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Search foods you've logged…" style={{ width: "100%", background: C.glass, border: `1px solid ${C.stroke}`, borderRadius: 14, padding: "13px 14px", fontSize: 15, outline: "none", color: C.ink, fontFamily: FONT }} />
-        {added && <div style={{ fontSize: 12.5, color: C.lime, marginTop: 8, fontWeight: 600 }}>{added}</div>}
-        {pastFoods.length > 0 && <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: 11, color: C.faint, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 10 }}>{terms.length ? "Matches" : "Recent"}</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{matches.map(f => <button key={f.name} onClick={() => addPast(f)} title={`Last logged ${f.date}${f.count > 1 ? ` · ${f.count}×` : ""}`} style={{ border: `1px solid ${C.stroke}`, background: C.glass, padding: "8px 13px", fontSize: 12.5, color: C.soft, cursor: "pointer", borderRadius: 99, fontFamily: FONT }}>{f.name} · {f.calories}</button>)}</div>
-          {terms.length > 0 && matches.length === 0 && <div style={{ fontSize: 12.5, color: C.faint }}>No matches — describe it below to estimate.</div>}
-        </div>}
-        {pastFoods.length === 0 && terms.length > 0 && <div style={{ fontSize: 12.5, color: C.faint, marginTop: 8 }}>Nothing logged yet — foods you add will show up here.</div>}
-      </div>
-      {favourites.length > 0 && <div style={{ marginTop: 16 }}><div style={{ fontSize: 11, color: C.faint, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 10 }}>Favourites</div><div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{favourites.map((fa, i) => <button key={i} onClick={() => onAdd({ id: Date.now(), ...fa, meal })} style={{ border: `1px solid ${C.stroke}`, background: C.glass, padding: "8px 13px", fontSize: 12.5, color: C.soft, cursor: "pointer", borderRadius: 99, fontFamily: FONT }}>{fa.name} · {fa.calories}</button>)}</div></div>}
       <div style={{ marginTop: 18 }}>
         {entries.length === 0 && <div style={{ textAlign: "center", color: C.faint, fontSize: 14, marginTop: 18 }}>Nothing logged yet</div>}
         {MEALS.map(mm => { const items = entries.filter(e => (e.meal || "Snack") === mm); if (!items.length) return null; const sub = items.reduce((s, e) => s + e.calories, 0);
@@ -997,12 +1007,15 @@ export default function Loop({ account: authAccount = null, onLogout = null }) {
   const ackDate = async () => { const to = dateAlert.to; setDateAlert(null); await store.set("loop_seen_date", to); };
   useEffect(() => { if (modal !== "food") return; let live = true; (async () => {
     const map = new Map();
-    for (const k of ((await window.storage.list())?.keys || []).filter(k => k.startsWith("loop_today:"))) {
+    // Today's in-memory list goes last, so something just added shows up before it has been saved.
+    const records = [];
+    for (const k of ((await window.storage.list())?.keys || []).filter(k => k.startsWith("loop_today:") && k !== "loop_today:" + viewDate)) {
       const date = k.slice("loop_today:".length), rec = await store.get(k, null);
-      for (const f of rec?.foods || []) { const name = (f.name || "").trim(), id = name.toLowerCase(); if (!name) continue; const cur = map.get(id); if (!cur) map.set(id, { ...f, name, date, count: 1 }); else { cur.count++; if (date >= cur.date) Object.assign(cur, { ...f, name, date, count: cur.count }); } }
-    }
+      records.push([date, rec?.foods || []]); }
+    records.push([viewDate, foods]);
+    for (const [date, list] of records) for (const f of list) { const name = (f.name || "").trim(), id = name.toLowerCase(); if (!name) continue; const cur = map.get(id); if (!cur) map.set(id, { ...f, name, date, count: 1 }); else { cur.count++; if (date >= cur.date) Object.assign(cur, { ...f, name, date, count: cur.count }); } }
     if (live) setPastFoods([...map.values()].sort((a, b) => b.date.localeCompare(a.date) || b.count - a.count));
-  })(); return () => { live = false; }; }, [modal]);
+  })(); return () => { live = false; }; }, [modal, foods]);
   const open = (m) => { sound.tap(); setModal(m); };
   const goDay = async (key) => {
     if (key > todayKey() || key === viewDate) return;
